@@ -48,6 +48,7 @@ export class AssignmentsService {
     if (input.closesAt <= new Date()) throw new AppError(HttpStatus.BAD_REQUEST, 'BAD_WINDOW', 'closesAt is in the past');
     const test = await this.db.ieltsTest.findUnique({ where: { id: input.testId } });
     if (!test || test.archivedAt) throw notFound('Test');
+    if (test.storageState !== 'READY') throw conflict('STORAGE_NOT_READY', 'Finish syncing the question media before assigning this test');
     const cls = await this.identity.findActiveClass(input.classId);
     if (!cls) throw notFound('Class');
     const tree = await this.members.tree(user.id);

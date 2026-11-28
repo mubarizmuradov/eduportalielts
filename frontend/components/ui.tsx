@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
 import { LOCALE_LABELS, LOCALES, useI18n, type Locale } from '@/lib/i18n';
+import { accountMessages } from '@/lib/account-messages';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -110,7 +111,7 @@ export function Logo() {
 }
 
 export function AppHeader() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { me, logout } = useAuth();
   const router = useRouter();
   return (
@@ -123,6 +124,7 @@ export function AppHeader() {
           <LangSwitch />
           {me && (
             <>
+              <Link href="/settings" className="text-sm underline">{accountMessages[locale].account}</Link>
               <span className="hidden text-sm font-medium md:inline">
                 {me.user.firstName} {me.user.lastName}
               </span>

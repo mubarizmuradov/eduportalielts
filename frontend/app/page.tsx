@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { Spinner } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 
-/** Signed in → dashboard, otherwise EduPortal sign-in. */
+/** Signed in → dashboard, otherwise the sign-in options. */
 export default function Home() {
   const { me, loading } = useAuth();
   const router = useRouter();

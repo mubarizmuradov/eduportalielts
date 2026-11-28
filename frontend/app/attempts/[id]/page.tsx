@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { accountMessages } from '@/lib/account-messages';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { RichText } from '@/components/exam/RichText';
@@ -38,7 +39,10 @@ function Criteria<K extends string>({
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {keys.map((k) => (
-        <label key={k} className="flex items-center justify-between gap-3 rounded-lg bg-black/[0.03] px-3 py-2 dark:bg-white/5">
+        <label
+          key={k}
+          className="flex items-center justify-between gap-3 rounded-lg bg-black/[0.03] px-3 py-2 dark:bg-white/5"
+        >
           <span className="text-sm font-medium">{labels[k]}</span>
           {readOnly ? (
             <Band value={value[k]} />
@@ -119,7 +123,17 @@ function FaceToFaceCard({ content, notes }: { content: SpeakingContent; notes?: 
   );
 }
 
-function Sheet({ title, rows, raw, band }: { title: string; rows: SheetRow[]; raw: number | null; band: number | null }) {
+function Sheet({
+  title,
+  rows,
+  raw,
+  band,
+}: {
+  title: string;
+  rows: SheetRow[];
+  raw: number | null;
+  band: number | null;
+}) {
   const { t } = useI18n();
   return (
     <details className="card p-4">
@@ -141,7 +155,9 @@ function Sheet({ title, rows, raw, band }: { title: string; rows: SheetRow[]; ra
               {col.map((r) => (
                 <tr key={r.number} className="border-t border-[var(--card-border)]">
                   <td className="py-1 pr-2 font-bold">{r.number}</td>
-                  <td className={`py-1 pr-2 ${r.correct === true ? 'text-[#15803d]' : r.correct === false ? 'text-[#b91c1c]' : ''}`}>
+                  <td
+                    className={`py-1 pr-2 ${r.correct === true ? 'text-[#15803d]' : r.correct === false ? 'text-[#b91c1c]' : ''}`}
+                  >
                     {r.correct === true ? '✓ ' : r.correct === false ? '✗ ' : ''}
                     {r.answer.replace('_', ' ') || '—'}
                   </td>
@@ -191,7 +207,11 @@ export default function AttemptPage() {
     if (!me) return;
     api<AttemptResult>(`/attempts/${id}/result`)
       .then(apply)
-      .catch((e) => setError(e instanceof ApiError && e.code === 'RESULTS_NOT_RELEASED' ? t('result.notReleased') : errorText(e.code)));
+      .catch((e) =>
+        setError(
+          e instanceof ApiError && e.code === 'RESULTS_NOT_RELEASED' ? t('result.notReleased') : errorText(e.code),
+        ),
+      );
   }, [me, id, errorText, t]);
 
   const grade = async (part: 'w' | 's') => {
@@ -226,22 +246,43 @@ export default function AttemptPage() {
 
   const staff = r.staff;
   const crit = t('grade.criteria.ta1');
-  const wLabels1: Record<keyof WritingCriteria, string> = { ta: crit, cc: t('grade.criteria.cc'), lr: t('grade.criteria.lr'), gra: t('grade.criteria.gra') };
+  const wLabels1: Record<keyof WritingCriteria, string> = {
+    ta: crit,
+    cc: t('grade.criteria.cc'),
+    lr: t('grade.criteria.lr'),
+    gra: t('grade.criteria.gra'),
+  };
   const wLabels2 = { ...wLabels1, ta: t('grade.criteria.ta2') };
-  const sLabels: Record<keyof SpeakingCriteria, string> = { fc: t('grade.criteria.fc'), lr: t('grade.criteria.lr'), gra: t('grade.criteria.gra'), p: t('grade.criteria.p') };
+  const sLabels: Record<keyof SpeakingCriteria, string> = {
+    fc: t('grade.criteria.fc'),
+    lr: t('grade.criteria.lr'),
+    gra: t('grade.criteria.gra'),
+    p: t('grade.criteria.p'),
+  };
   const complete = <T extends object>(v: Partial<T>, keys: (keyof T)[]) => keys.every((k) => typeof v[k] === 'number');
   const taskBand = (v: Partial<WritingCriteria>) =>
     complete(v, ['ta', 'cc', 'lr', 'gra']) ? (v.ta! + v.cc! + v.lr! + v.gra!) / 4 : null;
-  const writingPreview = taskBand(w1) !== null && taskBand(w2) !== null ? roundHalf((taskBand(w1)! + 2 * taskBand(w2)!) / 3) : null;
-  const speakingPreview = complete(sp, ['fc', 'lr', 'gra', 'p']) ? roundHalf((sp.fc! + sp.lr! + sp.gra! + sp.p!) / 4) : null;
+  const writingPreview =
+    taskBand(w1) !== null && taskBand(w2) !== null ? roundHalf((taskBand(w1)! + 2 * taskBand(w2)!) / 3) : null;
+  const speakingPreview = complete(sp, ['fc', 'lr', 'gra', 'p'])
+    ? roundHalf((sp.fc! + sp.lr! + sp.gra! + sp.p!) / 4)
+    : null;
   const writingDone = r.attempt.status !== 'IN_PROGRESS' || r.attempt.currentModule === 'speaking';
   const speakingDone = r.attempt.status !== 'IN_PROGRESS';
 
   const bandBox = (label: string, v: number | null, big?: boolean) => (
-    <div className={`rounded-xl border border-[var(--card-border)] p-3 text-center ${big ? 'bg-[#14284b] text-white dark:bg-[#22355a]' : ''}`}>
+    <div
+      className={`rounded-xl border border-[var(--card-border)] p-3 text-center ${big ? 'bg-[#14284b] text-white dark:bg-[#22355a]' : ''}`}
+    >
       <div className={`text-xs font-semibold uppercase ${big ? 'opacity-80' : 'text-muted'}`}>{label}</div>
-      <div className={`font-extrabold tabular-nums ${big ? 'text-4xl' : 'text-2xl'}`}>{v === null ? '–' : v.toFixed(1)}</div>
-      {v === null && <div className={`text-xs ${big ? 'opacity-80' : 'text-muted'}`}>{t('result.pending')}</div>}
+      <div className={`font-extrabold tabular-nums ${big ? 'text-4xl' : 'text-2xl'}`}>
+        {v === null ? '–' : v.toFixed(1)}
+      </div>
+      {v === null && (
+        <div className={`text-xs ${big ? 'opacity-80' : 'text-muted'}`}>
+          {r.individualPractice ? accountMessages[locale].unavailable : t('result.pending')}
+        </div>
+      )}
     </div>
   );
 
@@ -258,7 +299,8 @@ export default function AttemptPage() {
             <p className="text-muted text-xs font-semibold uppercase">{t('result.title')}</p>
             <h1 className="text-2xl font-bold">{r.candidate.name}</h1>
             <p className="text-muted text-sm">
-              {t('result.candidateNumber')}: {r.candidate.number} · {r.test.title} ({r.test.testType === 'academic' ? t('common.academic') : t('common.generalTraining')}) ·{' '}
+              {t('result.candidateNumber')}: {r.candidate.number} · {r.test.title} (
+              {r.test.testType === 'academic' ? t('common.academic') : t('common.generalTraining')}) ·{' '}
               {t('result.testDate')}: {fmtDate(r.attempt.startedAt, locale)}
             </p>
           </div>
@@ -270,7 +312,9 @@ export default function AttemptPage() {
           {bandBox(t('common.speaking'), r.bands.speaking)}
           {bandBox(t('result.overall'), r.bands.overall, true)}
         </div>
-        <p className="text-muted text-xs">{t('result.estimateNote')}</p>
+        <p className="text-muted text-xs">
+          {r.individualPractice ? accountMessages[locale].practiceNote : t('result.estimateNote')}
+        </p>
       </section>
 
       <ErrorBanner message={error} />
@@ -289,7 +333,10 @@ export default function AttemptPage() {
             const words = countWords(text);
             const v = i === 0 ? w1 : w2;
             return (
-              <div key={task.taskNumber} className="space-y-2 border-t border-[var(--card-border)] pt-4 first:border-0 first:pt-0">
+              <div
+                key={task.taskNumber}
+                className="space-y-2 border-t border-[var(--card-border)] pt-4 first:border-0 first:pt-0"
+              >
                 <details>
                   <summary className="cursor-pointer font-semibold">Task {task.taskNumber}</summary>
                   <div className="mt-2 space-y-2 text-sm">
@@ -315,14 +362,21 @@ export default function AttemptPage() {
                     readOnly={!staff}
                   />
                 )}
-                {staff && taskBand(v) !== null && <p className="text-muted text-sm">{t('grade.taskBand', { band: taskBand(v)!.toFixed(2) })}</p>}
+                {staff && taskBand(v) !== null && (
+                  <p className="text-muted text-sm">{t('grade.taskBand', { band: taskBand(v)!.toFixed(2) })}</p>
+                )}
               </div>
             );
           })
         )}
         {staff && writingDone ? (
           <div className="space-y-2">
-            <textarea className="input h-24" placeholder={t('grade.comment')} value={wComment} onChange={(e) => setWComment(e.target.value)} />
+            <textarea
+              className="input h-24"
+              placeholder={t('grade.comment')}
+              value={wComment}
+              onChange={(e) => setWComment(e.target.value)}
+            />
             <Button onClick={() => void grade('w')} loading={busy === 'w'} disabled={writingPreview === null}>
               {t('grade.saveWriting')}
             </Button>
@@ -342,7 +396,9 @@ export default function AttemptPage() {
           {t('common.speaking')} <Band value={staff ? speakingPreview : r.bands.speaking} />
         </h2>
         {r.assignment.speakingMode === 'FACE_TO_FACE' ? (
-          staff ? <FaceToFaceCard content={r.speaking.content} notes={r.notes?.speaking} /> : null
+          staff ? (
+            <FaceToFaceCard content={r.speaking.content} notes={r.notes?.speaking} />
+          ) : null
         ) : !speakingDone ? (
           <p className="text-muted">{t('grade.notFinished')}</p>
         ) : r.speaking.recordings.length === 0 ? (
@@ -357,10 +413,19 @@ export default function AttemptPage() {
                 {recs.map((rec) => (
                   <div key={rec.id} className="flex flex-wrap items-center gap-3 text-sm">
                     <span className="min-w-0 flex-1">
-                      {part === 2 && rec.index === 0 ? <strong>{t('grade.longTurn')}: </strong> : part === 2 ? <strong>{t('grade.roundingOff')}: </strong> : null}
+                      {part === 2 && rec.index === 0 ? (
+                        <strong>{t('grade.longTurn')}: </strong>
+                      ) : part === 2 ? (
+                        <strong>{t('grade.roundingOff')}: </strong>
+                      ) : null}
                       {speakingQuestion(r.speaking.content, part, rec.index)}
                     </span>
-                    <audio controls preload="none" src={`/api/attempts/${r.attempt.id}/recordings/${rec.id}`} className="h-9 w-72 max-w-full" />
+                    <audio
+                      controls
+                      preload="none"
+                      src={`/api/attempts/${r.attempt.id}/recordings/${rec.id}`}
+                      className="h-9 w-72 max-w-full"
+                    />
                   </div>
                 ))}
               </div>
@@ -372,7 +437,12 @@ export default function AttemptPage() {
         )}
         {staff && speakingDone ? (
           <div className="space-y-2">
-            <textarea className="input h-24" placeholder={t('grade.comment')} value={sComment} onChange={(e) => setSComment(e.target.value)} />
+            <textarea
+              className="input h-24"
+              placeholder={t('grade.comment')}
+              value={sComment}
+              onChange={(e) => setSComment(e.target.value)}
+            />
             <Button onClick={() => void grade('s')} loading={busy === 's'} disabled={speakingPreview === null}>
               {t('grade.saveSpeaking')}
             </Button>

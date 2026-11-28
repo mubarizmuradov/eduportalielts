@@ -14,6 +14,8 @@ import { EduportalIdentityReader } from '../identity/eduportal-identity.reader';
 import type { EduUser } from '../identity/identity.types';
 import { MembershipService } from '../identity/membership.service';
 import { AssetFetchError, EXTENSIONS, fetchAsset } from './asset-fetch';
+import type { AuthContext } from '../auth/auth.types';
+import { EduportalStorageService } from './eduportal-storage.service';
 
 const TEST_TYPE = { academic: 'ACADEMIC', general_training: 'GENERAL_TRAINING' } as const;
 
@@ -28,6 +30,7 @@ export class TestsService {
     private readonly identity: EduportalIdentityReader,
     private readonly storage: StorageService,
     private readonly config: ConfigService<Env, true>,
+    private readonly remote: EduportalStorageService,
   ) {}
 
   async staffAcademies(user: EduUser) {
@@ -83,7 +86,7 @@ export class TestsService {
   }
 
   /** Builds the exam, stores its media and saves it in the academy's test library. */
-  async import(user: EduUser, academyId: string, pkg: unknown) {
+  async import(user: EduUser, academyId: string, pkg: unknown, auth?: AuthContext) {
     const tree = await this.members.tree(user.id);
     if (!canAuthorInAcademy(tree, academyId, user.isSystemAdmin))
       throw forbidden('Only owners, managers, teachers and mentors of this academy can add IELTS tests');
@@ -102,6 +105,7 @@ export class TestsService {
         'The media of this package can not be downloaded: set ASSET_STORAGE_BASE_URL on the server',
       );
     const exam = result.exam;
+    if (exam.assets.length > 200) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, 'MEDIA_LIMIT_EXCEEDED', 'A test can contain at most 200 media files');
     const packageSha256 = createHash('sha256').update(JSON.stringify(pkg)).digest('hex');
     // The same package twice in one academy is almost always a double click.
     const same = await this.db.ieltsTest.findFirst({
@@ -116,11 +120,17 @@ export class TestsService {
     const allowedHosts = this.config.get('ASSET_FETCH_ALLOWED_HOSTS', { infer: true });
 
     const stored: Array<{ key: string; fileName: string; data: Buffer }> = [];
+    let created = false;
+    let commitStarted = false;
+    let mediaBytes = 0;
     try {
       for (const a of exam.assets) {
         const data = a.data ?? (await fetchAsset(a, allowedHosts));
+        mediaBytes += data.length;
+        if (mediaBytes > this.config.get('MAX_PACKAGE_MB', { infer: true }) * 1024 * 1024)
+          throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, 'MEDIA_LIMIT_EXCEEDED', 'Question media exceeds the configured package size limit');
         const fileName = `${randomUUID()}.${EXTENSIONS[a.mimeType]}`;
-        await this.storage.write(['tests', testId], fileName, data);
+        if (!this.remote.enabled) await this.storage.write(['tests', testId], fileName, data);
         stored.push({ key: a.id, fileName, data });
       }
       await this.db.ieltsTest.create({
@@ -137,6 +147,8 @@ export class TestsService {
           summary: exam.summary as object,
           warnings: exam.warnings as object,
           packageSha256,
+          storageProvider: this.remote.enabled ? 'EDUPORTAL' : 'LOCAL',
+          storageState: this.remote.enabled ? 'PENDING' : 'READY',
           assets: {
             create: exam.assets.map((a) => {
               const s = stored.find((x) => x.key === a.id)!;
@@ -154,7 +166,28 @@ export class TestsService {
           },
         },
       });
+      created = true;
+      if (this.remote.enabled) {
+        const files = exam.assets.map(a => {
+          const data = stored.find(s => s.key === a.id)!.data;
+          return { key: a.id, size: data.length, mimeType: a.mimeType, sha256: createHash('sha256').update(data).digest('hex') };
+        });
+        const reservation = await this.remote.reserve(testId, academyId, files, auth);
+        for (const grant of reservation.uploads) await this.remote.upload(grant, stored.find(s => s.key === grant.key)!.data);
+        commitStarted = true;
+        await this.remote.commit(testId, auth);
+        await this.db.ieltsTest.update({ where: { id: testId }, data: { storageState: 'READY' } });
+      }
     } catch (e) {
+      if (this.remote.enabled && created) {
+        if (commitStarted) {
+          // Commit may have succeeded remotely even when its reply was lost.
+          // Opening the test retries it instead of deleting committed media.
+          return { id: testId, summary: exam.summary, warnings: result.warnings, storageState: 'PENDING' };
+        }
+        await this.remote.cancel(testId, auth).catch(() => undefined);
+        await this.db.ieltsTest.update({ where: { id: testId }, data: { storageState: 'FAILED', archivedAt: new Date() } });
+      }
       await this.storage.removeDir(['tests', testId]).catch(() => undefined);
       if (e instanceof AssetFetchError)
         throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, 'ASSET_DOWNLOAD_FAILED', e.message);
@@ -168,7 +201,7 @@ export class TestsService {
     const academies = await this.staffAcademies(user);
     const ids = academyId ? academies.filter((a) => a === academyId) : academies;
     const tests = await this.db.ieltsTest.findMany({
-      where: { academyId: { in: ids }, archivedAt: null },
+      where: { ...(user.isSystemAdmin ? academyId ? { academyId } : {} : { academyId: { in: ids } }), archivedAt: null },
       select: {
         id: true,
         academyId: true,
@@ -177,6 +210,8 @@ export class TestsService {
         summary: true,
         createdById: true,
         createdAt: true,
+        storageState: true,
+        storageProvider: true,
         _count: { select: { assignments: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -191,7 +226,8 @@ export class TestsService {
   }
 
   /** Loads a test the user may manage (staff of its academy). */
-  async getForStaff(user: EduUser, id: string) {
+  async getForStaff(user: EduUser, id: string, auth?: AuthContext) {
+    if (user.accountType === 'INDIVIDUAL') throw forbidden();
     const test = await this.db.ieltsTest.findUnique({
       where: { id },
       include: { assets: { select: { key: true, kind: true, mimeType: true, sizeBytes: true, durationSeconds: true, alt: true } } },
@@ -199,16 +235,64 @@ export class TestsService {
     if (!test) throw notFound('Test');
     const tree = await this.members.tree(user.id);
     if (!canAuthorInAcademy(tree, test.academyId, user.isSystemAdmin)) throw forbidden();
+    if (test.storageState === 'PENDING' && auth) {
+      await this.remote.commit(id, auth);
+      await this.db.ieltsTest.update({ where: { id }, data: { storageState: 'READY' } });
+      test.storageState = 'READY';
+    }
+    if (test.storageState !== 'READY') throw new AppError(HttpStatus.CONFLICT, 'STORAGE_NOT_READY', 'Question media is not ready. Open the test to retry syncing.');
     return test;
   }
 
-  async preview(user: EduUser, id: string) {
-    const { answerKey: _key, ...test } = await this.getForStaff(user, id);
-    return test;
+  async preview(user: EduUser, id: string, auth?: AuthContext) {
+    const { answerKey: _key, ...test } = await this.getForStaff(user, id, auth);
+    return { ...test, storageMigrationAvailable: this.remote.enabled && test.storageProvider === 'LOCAL' && (!test.publishedForPractice || user.isSystemAdmin) };
+  }
+
+  /** Moves an existing local test without duplicating its logical media. */
+  async migrateStorage(user: EduUser, id: string, auth: AuthContext) {
+    const test = await this.getForStaff(user, id, auth);
+    if (test.storageProvider === 'EDUPORTAL') return { ok: true };
+    if (!this.remote.enabled) throw new AppError(HttpStatus.CONFLICT, 'STORAGE_DISABLED', 'Enable EduPortal storage first');
+    if (test.publishedForPractice && !user.isSystemAdmin) throw forbidden('A system administrator must migrate catalog media');
+    const assets = await this.db.testAsset.findMany({ where: { testId: id } });
+    const files = [];
+    const buffers = new Map<string, Buffer>();
+    for (const asset of assets) {
+      const data = await this.storage.read(['tests', id], asset.fileName);
+      if (data.length !== asset.sizeBytes || createHash('sha256').update(data).digest('hex') !== asset.sha256)
+        throw new AppError(HttpStatus.CONFLICT, 'MEDIA_INTEGRITY_ERROR', 'Stored question media is damaged');
+      buffers.set(asset.key, data);
+      files.push({ key: asset.key, size: data.length, sha256: asset.sha256, mimeType: asset.mimeType });
+    }
+    const reservation = await this.remote.reserve(id, test.academyId, files, auth);
+    for (const grant of reservation.uploads) await this.remote.upload(grant, buffers.get(grant.key)!);
+    await this.remote.commit(id, auth);
+    // Old already-published catalog tests are platform-owned as well.
+    if (test.publishedForPractice) await this.remote.platform(id, auth);
+    await this.db.ieltsTest.update({ where: { id }, data: { storageProvider: 'EDUPORTAL', storageState: 'READY' } });
+    await this.storage.removeDir(['tests', id]).catch(() => undefined);
+    return { ok: true };
+  }
+
+  async publish(user: EduUser, id: string, published: boolean, auth: AuthContext) {
+    if (user.accountType === 'INDIVIDUAL' || !user.isSystemAdmin) throw forbidden('Only EduPortal system administrators can publish practice tests');
+    const test = await this.getForStaff(user, id, auth);
+    if (test.archivedAt) throw notFound('Test');
+    if (published && this.remote.enabled) {
+      if (test.storageProvider === 'LOCAL') await this.migrateStorage(user, id, auth);
+      await this.remote.platform(id, auth);
+    }
+    // Ownership stays with the platform after unpublishing; never recharge an
+    // academy unexpectedly, or reserve the same physical files twice.
+    await this.db.ieltsTest.update({ where: { id }, data: { publishedForPractice: published } });
+    return { published };
   }
 
   async archive(user: EduUser, id: string) {
-    await this.getForStaff(user, id);
+    const test = await this.db.ieltsTest.findUnique({ where: { id }, select: { academyId: true } });
+    if (!test) throw notFound('Test');
+    if (!canAuthorInAcademy(await this.members.tree(user.id), test.academyId, user.isSystemAdmin)) throw forbidden();
     await this.db.ieltsTest.update({ where: { id }, data: { archivedAt: new Date() } });
     return { ok: true };
   }
@@ -221,8 +305,22 @@ export class TestsService {
   async sendAsset(user: EduUser, testId: string, key: string, res: Response) {
     const asset = await this.db.testAsset.findUnique({ where: { testId_key: { testId, key } } });
     if (!asset) throw notFound('File');
-    const test = await this.db.ieltsTest.findUnique({ where: { id: testId }, select: { academyId: true, candidate: true } });
+    const test = await this.db.ieltsTest.findUnique({ where: { id: testId }, select: { academyId: true, candidate: true, storageProvider: true, storageState: true } });
     if (!test) throw notFound('File');
+    if (test.storageState !== 'READY') throw notFound('File');
+    if (user.accountType === 'INDIVIDUAL') {
+      const attempt = await this.db.attempt.findFirst({
+        where: { userId: user.id, practiceTestId: testId }, orderBy: { startedAt: 'desc' },
+        select: { currentModule: true, status: true },
+      });
+      if (!attempt) throw forbidden();
+      if (asset.kind === 'audio' && attempt.status === 'IN_PROGRESS') {
+        const listening = (test.candidate as unknown as CandidateExam).listening.parts.some(part => part.audio === key);
+        if (attempt.currentModule !== (listening ? 'LISTENING' : 'SPEAKING')) throw forbidden();
+      }
+      await this.deliverAsset(res, testId, asset, test.storageProvider);
+      return;
+    }
     const tree = await this.members.tree(user.id);
     if (!canAuthorInAcademy(tree, test.academyId, user.isSystemAdmin)) {
       const attempt = await this.db.attempt.findFirst({
@@ -230,13 +328,21 @@ export class TestsService {
         select: { currentModule: true, assignment: { select: { resultsReleasedAt: true } } },
       });
       if (!attempt) throw forbidden();
-      const released = !!attempt.assignment.resultsReleasedAt;
+      const released = !!attempt.assignment?.resultsReleasedAt;
       if (asset.kind === 'audio' && !released) {
         const listening = (test.candidate as unknown as CandidateExam).listening.parts.some((p) => p.audio === key);
         const allowedModule = listening ? 'LISTENING' : 'SPEAKING';
         if (attempt.currentModule !== allowedModule) throw forbidden('This recording is not available now');
       }
     }
-    this.storage.send(res, ['tests', testId], asset.fileName, asset.mimeType);
+    await this.deliverAsset(res, testId, asset, test.storageProvider);
+  }
+
+  private async deliverAsset(res: Response, testId: string, asset: { key: string; fileName: string; mimeType: string }, provider: string) {
+    if (provider === 'EDUPORTAL') {
+      const { url } = await this.remote.read(testId, asset.key);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.redirect(302, url);
+    } else this.storage.send(res, ['tests', testId], asset.fileName, asset.mimeType);
   }
 }

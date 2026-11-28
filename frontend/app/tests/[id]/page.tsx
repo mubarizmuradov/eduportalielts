@@ -11,6 +11,7 @@ import { useRequireAuth } from '@/lib/auth';
 import { assetUrl, type Group } from '@/lib/exam-types';
 import { useErrorText, useI18n } from '@/lib/i18n';
 import type { ClassOption, TestDetail } from '@/lib/types';
+import { accountMessages } from '@/lib/account-messages';
 
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
@@ -151,11 +152,12 @@ function AssignForm({ test }: { test: TestDetail }) {
 
 export default function TestPage() {
   const { me } = useRequireAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const errorText = useErrorText();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const [test, setTest] = useState<TestDetail | null>(null);
+  const [migrating, setMigrating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -192,9 +194,24 @@ export default function TestPage() {
         <Button variant="ghost" onClick={() => void archive()}>
           {t('testPage.archive')}
         </Button>
+        {me?.user.isSystemAdmin && <Button variant="secondary" onClick={() => {
+          void api<{ published: boolean }>(`/practice/tests/${id}/publication`, { method: 'PATCH', body: { published: !test.publishedForPractice } })
+            .then(result => setTest({ ...test, publishedForPractice: result.published }))
+            .catch(caught => setError(caught instanceof Error ? caught.message : 'Request failed'));
+        }}>{test.publishedForPractice ? accountMessages[locale].unpublish : accountMessages[locale].publish}</Button>}
       </div>
 
       <div className="card space-y-3 p-5">
+        {test.storageMigrationAvailable && <div className="space-y-2">
+          <p className="text-muted text-sm">{t(me?.user.isSystemAdmin ? 'importPage.adminQuotaNotice' : 'importPage.quotaNotice')}</p>
+          <Button variant="secondary" disabled={migrating} onClick={() => {
+            setMigrating(true);
+            void api(`/tests/${id}/storage/migrate`, { method: 'POST' })
+              .then(() => setTest({ ...test, storageMigrationAvailable: false }))
+              .catch(caught => setError(caught instanceof Error ? caught.message : 'Request failed'))
+              .finally(() => setMigrating(false));
+          }}>{t('importPage.migrateMedia')}</Button>
+        </div>}
         <Summary s={test.summary} />
         {test.warnings.length > 0 && (
           <details>

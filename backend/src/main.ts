@@ -19,8 +19,6 @@ export async function configureApp(app: NestExpressApplication) {
   app.use('/tests/import', big);
   app.use('/tests/validate', big);
   app.use(express.json({ limit: '1mb' }));
-  // EduPortal SSO posts the assertion as a form.
-  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.enableCors({
     origin: config.get('CORS_ORIGIN', { infer: true }).split(','),
     credentials: true,

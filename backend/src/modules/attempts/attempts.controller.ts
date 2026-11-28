@@ -17,7 +17,7 @@ import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { z } from 'zod';
 import { parse } from '../../common/zod';
-import { CurrentUser } from '../auth/auth.guard';
+import { CurrentUser, EduportalOnly } from '../auth/auth.guard';
 import type { EduUser } from '../identity/identity.types';
 import { AttemptsService } from './attempts.service';
 
@@ -51,6 +51,7 @@ export class AttemptsController {
 
   /** Student starts or resumes the test of an assignment. */
   @Post('assignments/:id/start')
+  @EduportalOnly()
   @HttpCode(200)
   start(@CurrentUser() user: EduUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.attempts.start(user, id);
@@ -107,6 +108,7 @@ export class AttemptsController {
   }
 
   @Put('attempts/:id/grade')
+  @EduportalOnly()
   grade(@CurrentUser() user: EduUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.attempts.grade(user, id, parse(gradeBody, body));
   }

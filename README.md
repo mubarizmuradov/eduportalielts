@@ -5,9 +5,11 @@ zekânın ürettiği bir JSON paketinden kurulur. Öğretmenler sınavı sınıf
 atar ve öğrenciler bilgisayarlı IELTS'e benzeyen bir ekranda çözer.
 
 - Kendi backend'i, frontend'i ve veritabanı vardır.
-- EduPortal'ın kullanıcı, akademi, filial ve sınıf bilgilerini **sadece
-  okuyarak** kullanır. EduPortal'a hiçbir şey yazmaz.
-- Giriş yalnızca **EduPortal SSO** ile yapılır (EduQuiz'deki gibi).
+- EduPortal'ın kullanıcı, akademi, filial ve sınıf bilgilerini **SELECT-only**
+  veritabanı bağlantısıyla okur. Soru dosyalarını ve akademi kota işlemlerini
+  imzalı EduPortal depolama API'sinden yönetir ([kurulum ve kurallar](docs/QUESTION_STORAGE.md)).
+- Akademi kullanıcıları **EduPortal OpenID Connect** ile giriş yapar.
+- Bireysel kullanıcılar IELTS üzerinden kayıt olup yönetimin yayımladığı ortak katalogda çalışır. Web hesap özellikleri ve kurulum [bireysel hesaplar belgesindedir](docs/INDIVIDUAL_ACCOUNTS.md).
 - EduPortal'ın kendi sınav modülünden tamamen ayrıdır.
 
 ```text
@@ -141,7 +143,7 @@ psql postgresql://postgres:postgres@localhost:5432/eduportal_dev -v ro_password=
 cd backend && npm install
 EDUPORTAL_ADMIN_URL=postgresql://postgres:postgres@localhost:5432/eduportal_dev node scripts/seed-dev-eduportal.js
 
-# 2) Sahte EduPortal SSO (ayrı terminal), yazdırdığı anahtarı .env'e koyun
+# 2) Yerel OIDC sağlayıcısı (ayrı terminal), yazdırdığı ayarları backend/.env dosyasına koyun
 EDUPORTAL_ADMIN_URL=postgresql://postgres:postgres@localhost:5432/eduportal_dev node scripts/dev-sso-provider.js
 
 # 3) API (backend/.env.example → backend/.env)
@@ -184,7 +186,7 @@ docker compose up -d --build
 
 - `ielts_uploads` volume'u test seslerini ve öğrenci kayıtlarını tutar.
   Yedekleyin.
-- EduPortal tarafında yapılacaklar: **[docs/EDUPORTAL_SSO.md](docs/EDUPORTAL_SSO.md)**
+- EduPortal ve IELTS için OIDC kurulumu **[docs/EDUPORTAL_SSO.md](docs/EDUPORTAL_SSO.md)**
   (`eduielts` istemcisinin kaydı).
 - Salt-okuma rolü: `docs/sql/eduportal-readonly-role.sql`.
 - ielts-content 1.0.0 paketleri için `ASSET_STORAGE_BASE_URL` (medyanın https
@@ -194,7 +196,7 @@ docker compose up -d --build
 
 | Yöntem ve yol | Kim | Açıklama |
 | --- | --- | --- |
-| `GET /auth/sso/start`, `POST /auth/sso/callback` | herkes | EduPortal SSO |
+| `GET /auth/sso/start`, `GET /auth/sso/callback` | herkes | EduPortal SSO |
 | `GET /auth/me`, `POST /auth/logout` | girişli | |
 | `POST /tests/validate` | personel | paketi kontrol eder, hiçbir şey kaydetmez |
 | `POST /tests/import` | personel | `{academyId, package}` → test (aynı paket ikinci kez: 409) |

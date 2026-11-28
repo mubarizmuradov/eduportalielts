@@ -3,144 +3,120 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
 import type { Env } from '../../../config/env';
-import { IeltsPrisma } from '../../../prisma/ielts-prisma.service';
 import { EduportalIdentityReader } from '../../identity/eduportal-identity.reader';
 import { AuthService } from '../auth.service';
-import { safeEqual, safeNextPath, SsoAssertionError, verifySsoAssertion } from './sso-assertion';
+import { OidcClientService } from './oidc-client.service';
+import { safeEqual, safeNextPath } from './sso-state';
 
-/** Short-lived cookie that binds the flow to the browser that started it. */
 export const SSO_STATE_COOKIE = 'ei_sso_state';
 export const SSO_STATE_TTL_SEC = 10 * 60;
 
-export type SsoFailure =
-  | 'SSO_DENIED'
-  | 'SSO_INVALID_TOKEN'
-  | 'SSO_STATE_MISMATCH'
-  | 'SSO_REPLAYED'
-  | 'SSO_SESSION_ENDED';
+interface StatePayload {
+  typ: 'eduielts-oidc-state';
+  state: string;
+  nonce: string;
+  verifier: string;
+  next: string;
+}
+
+type SsoErrorCode = 'SSO_STATE_MISMATCH' | 'SSO_INVALID_TOKEN' | 'SSO_DENIED' | 'SSO_SESSION_ENDED' | 'SSO_UNAVAILABLE';
 
 export class SsoFlowError extends Error {
   constructor(
-    readonly code: SsoFailure,
+    readonly code: SsoErrorCode,
     readonly next: string,
-    message: string,
   ) {
-    super(message);
+    super(code);
   }
-}
-
-interface StatePayload {
-  typ: 'eduielts-sso-state';
-  state: string;
-  next: string;
 }
 
 @Injectable()
 export class SsoService {
   private readonly log = new Logger(SsoService.name);
-  private lastCleanup = 0;
 
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly jwt: JwtService,
-    private readonly db: IeltsPrisma,
+    private readonly oidc: OidcClientService,
     private readonly identity: EduportalIdentityReader,
     private readonly auth: AuthService,
   ) {}
 
-  /** The exact callback URL registered at EduPortal for this client. */
-  get redirectUri(): string {
+  private get redirectUri() {
     const origin = new URL(this.config.get('PUBLIC_URL', { infer: true })).origin;
     return `${origin}${this.config.get('PUBLIC_API_PREFIX', { infer: true })}/auth/sso/callback`;
   }
 
-  /** Step 1: build the EduPortal URL and the signed state cookie. */
-  async start(nextRaw: unknown): Promise<{ location: string; stateCookie: string }> {
-    const next = safeNextPath(nextRaw);
-    const state = randomBytes(32).toString('base64url');
-    const stateCookie = await this.jwt.signAsync({ typ: 'eduielts-sso-state', state, next } satisfies StatePayload, {
+  async start(nextRaw: unknown) {
+    const payload: StatePayload = {
+      typ: 'eduielts-oidc-state',
+      state: randomBytes(32).toString('base64url'),
+      nonce: randomBytes(32).toString('base64url'),
+      verifier: randomBytes(32).toString('base64url'),
+      next: safeNextPath(nextRaw),
+    };
+    const { state, nonce, verifier, next } = payload;
+    const location = await this.oidc.start(this.redirectUri, state, nonce, verifier).catch(() => {
+      this.log.warn('EduPortal OIDC authorization is unavailable');
+      throw new SsoFlowError('SSO_UNAVAILABLE', next);
+    });
+    const stateCookie = await this.jwt.signAsync(payload, {
       secret: this.config.get('IELTS_JWT_SECRET', { infer: true }),
       expiresIn: SSO_STATE_TTL_SEC,
     });
-    const url = new URL(this.config.get('EDUPORTAL_SSO_AUTHORIZE_URL', { infer: true }));
-    url.searchParams.set('client_id', this.config.get('EDUPORTAL_SSO_CLIENT_ID', { infer: true }));
-    url.searchParams.set('redirect_uri', this.redirectUri);
-    url.searchParams.set('state', state);
-    return { location: url.toString(), stateCookie };
+    return { location, stateCookie };
   }
 
-  /** Step 2: EduPortal sent the browser back with a signed assertion. */
-  async complete(input: {
-    stateCookie: string | undefined;
-    state: unknown;
-    token: unknown;
-    error: unknown;
-    userAgent?: string;
-  }): Promise<{ sessionToken: string; next: string }> {
+  async complete(input: { stateCookie?: string; requestUrl: string; userAgent?: string }) {
     const saved = await this.readState(input.stateCookie);
     const next = saved?.next ?? '/dashboard';
-    if (!saved || typeof input.state !== 'string' || !safeEqual(input.state, saved.state)) {
-      throw new SsoFlowError('SSO_STATE_MISMATCH', next, 'state does not match this browser');
+    const callback = new URL(this.redirectUri);
+    callback.search = new URL(input.requestUrl, callback.origin).search;
+    const states = callback.searchParams.getAll('state');
+    if (!saved || states.length !== 1 || !safeEqual(states[0], saved.state)) {
+      throw new SsoFlowError('SSO_STATE_MISMATCH', next);
     }
-    if (input.error !== undefined && input.error !== '') {
-      throw new SsoFlowError('SSO_DENIED', next, `EduPortal returned error: ${String(input.error).slice(0, 64)}`);
+    if (callback.searchParams.has('error')) {
+      throw new SsoFlowError('SSO_DENIED', next);
     }
-    if (typeof input.token !== 'string' || input.token.length > 8192) {
-      throw new SsoFlowError('SSO_INVALID_TOKEN', next, 'token missing');
+    const codes = callback.searchParams.getAll('code');
+    if (codes.length !== 1 || !codes[0] || codes[0].length > 1024) {
+      throw new SsoFlowError('SSO_INVALID_TOKEN', next);
     }
 
-    let assertion;
-    try {
-      assertion = verifySsoAssertion(input.token, {
-        publicKey: this.config.get('EDUPORTAL_SSO_PUBLIC_KEY', { infer: true }),
-        issuer: this.config.get('EDUPORTAL_SSO_ISSUER', { infer: true }),
-        audience: this.config.get('EDUPORTAL_SSO_CLIENT_ID', { infer: true }),
-        expectedNonce: saved.state,
+    const { userId, eduportalSessionId } = await this.oidc
+      .redeem(callback, saved.state, saved.nonce, saved.verifier)
+      .catch(() => {
+        this.log.warn('EduPortal OIDC code exchange or ID token validation failed');
+        throw new SsoFlowError('SSO_INVALID_TOKEN', next);
       });
-    } catch (e) {
-      if (e instanceof SsoAssertionError) {
-        this.log.warn(`Rejected SSO assertion: ${e.message}`);
-        throw new SsoFlowError(e.code, next, e.message);
-      }
-      throw e;
-    }
 
-    // Single use: the primary key rejects a second redemption of the same jti.
-    try {
-      await this.db.ssoAssertion.create({ data: { jti: assertion.jti, expiresAt: assertion.expiresAt } });
-    } catch (e) {
-      if ((e as { code?: string }).code === 'P2002') {
-        throw new SsoFlowError('SSO_REPLAYED', next, 'assertion already used');
-      }
-      throw e;
-    }
-    void this.cleanupExpired();
+    const sessionOk = await this.identity.isEduportalSessionValid(eduportalSessionId, userId);
+    const user = sessionOk ? await this.identity.findActiveUser(userId) : null;
+    if (!user) throw new SsoFlowError('SSO_SESSION_ENDED', next);
 
-    const sessionOk = await this.identity.isEduportalSessionValid(assertion.eduportalSessionId, assertion.userId);
-    const user = sessionOk ? await this.identity.findActiveUser(assertion.userId) : null;
-    if (!user) throw new SsoFlowError('SSO_SESSION_ENDED', next, 'EduPortal session or user is not active');
-
-    const sessionToken = await this.auth.createSession(user.id, assertion.eduportalSessionId, input.userAgent);
+    const sessionToken = await this.auth.createSession(user.id, eduportalSessionId, input.userAgent);
     return { sessionToken, next };
   }
 
   private async readState(cookie: string | undefined): Promise<StatePayload | null> {
     if (!cookie) return null;
     try {
-      const p = await this.jwt.verifyAsync<StatePayload>(cookie, {
+      const payload = await this.jwt.verifyAsync<StatePayload>(cookie, {
         secret: this.config.get('IELTS_JWT_SECRET', { infer: true }),
+        algorithms: ['HS256'],
       });
-      return p.typ === 'eduielts-sso-state' && typeof p.state === 'string' ? { ...p, next: safeNextPath(p.next) } : null;
+      if (
+        payload.typ === 'eduielts-oidc-state' &&
+        typeof payload.state === 'string' &&
+        typeof payload.nonce === 'string' &&
+        typeof payload.verifier === 'string'
+      ) {
+        return { ...payload, next: safeNextPath(payload.next) };
+      }
     } catch {
       return null;
     }
-  }
-
-  private async cleanupExpired() {
-    if (Date.now() - this.lastCleanup < 10 * 60_000) return;
-    this.lastCleanup = Date.now();
-    await this.db.ssoAssertion
-      .deleteMany({ where: { expiresAt: { lt: new Date() } } })
-      .catch((e: Error) => this.log.warn(`SSO cleanup failed: ${e.message}`));
+    return null;
   }
 }

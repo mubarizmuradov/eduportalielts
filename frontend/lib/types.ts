@@ -1,6 +1,7 @@
 import type { CandidateExam, Module, SpeakingContent, WritingTask } from './exam-types';
 
 export interface EduUser {
+  accountType?: 'EDUPORTAL' | 'INDIVIDUAL';
   id: string;
   email: string;
   firstName: string;
@@ -49,6 +50,8 @@ export interface TestListItem {
 }
 
 export interface TestDetail {
+  storageMigrationAvailable?: boolean;
+  publishedForPractice: boolean;
   id: string;
   academyId: string;
   title: string;
@@ -168,6 +171,7 @@ export interface SpeakingCriteria {
 }
 
 export interface AttemptResult {
+  individualPractice?: boolean;
   staff: boolean;
   candidate: { id: string; name: string; number: string };
   test: { id: string; title: string; testType: 'academic' | 'general_training' };

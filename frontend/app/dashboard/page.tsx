@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useRequireAuth } from '@/lib/auth';
 import { useErrorText, useI18n } from '@/lib/i18n';
 import type { StaffAssignment, StudentAssignment, TestListItem } from '@/lib/types';
+import { IndividualDashboard } from '@/components/IndividualDashboard';
 
 function TypeTag({ type }: { type: string }) {
   const { t } = useI18n();
@@ -199,6 +200,7 @@ export default function Dashboard() {
     <Page>
       <h1 className="text-2xl font-bold">{t('dashboard.hello', { name: me.user.firstName })}</h1>
       <ErrorBanner message={error} />
+      {me.user.accountType === 'INDIVIDUAL' ? <IndividualDashboard /> : <>
       {(isStudent || !isStaff) && (
         <section className="space-y-3">
           <h2 className="text-xl font-bold">{t('dashboard.myTests')}</h2>
@@ -206,6 +208,7 @@ export default function Dashboard() {
         </section>
       )}
       {isStaff && <StaffArea />}
+      </>}
     </Page>
   );
 }

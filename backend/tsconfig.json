@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
-    "module": "commonjs",
+    "module": "nodenext",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
     "declaration": false,
     "removeComments": true,
     "emitDecoratorMetadata": true,

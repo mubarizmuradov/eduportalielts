@@ -63,6 +63,9 @@ export const az: Messages = {
     startConfirm: 'Hazıram, başla',
   },
   importPage: {
+    quotaNotice: 'Sual faylları seçilmiş akademiyanın yaddaş kvotasına daxildir. Rəhbərliyin ümumi kataloqda yayımladığı testlər istisnadır.',
+    adminQuotaNotice: 'Sistem admini kimi yüklədiyiniz testlər platformada saxlanılır və akademiyanın kvotasına daxil edilmir.',
+    migrateMedia: 'Mövcud faylları akademiya yaddaşına köçür',
     title: 'JSON paketdən IELTS testi əlavə et',
     intro: 'AI generatoru hər test üçün IELTS Test Package formatında bir JSON fayl hazırlayır. Yadda saxlamazdan əvvəl bütün IELTS qaydalarına görə yoxlanılır.',
     academy: 'Akademiya',
@@ -172,6 +175,10 @@ export const az: Messages = {
     estimateNote: 'Listening və Reading bandları xam bal cədvəlindən təxminidir; real IELTS hər versiyanı ayrıca tənzimləyir.',
   },
   errors: {
+    STORAGE_LIMIT_EXCEEDED: 'Akademiyanızın yaddaş kvotası doludur. Yer boşaldın və ya paketi yüksəldin.',
+    STORAGE_NOT_READY: 'Sual faylları hələ sinxronlaşdırılır. Yenidən cəhd etmək üçün testi təkrar açın.',
+    STORAGE_UNAVAILABLE: 'Yaddaş xidmətinə hazırda qoşulmaq mümkün deyil. Yenidən cəhd edin.',
+    MEDIA_LIMIT_EXCEEDED: 'Sual fayllarının sayı və ya ölçüsü icazə verilən həddi aşır.',
     generic: 'Xəta baş verdi. Yenidən cəhd et.',
     UNAUTHENTICATED: 'Zəhmət olmasa daxil ol.',
     FORBIDDEN: 'Bunu etməyə icazən yoxdur.',
@@ -193,7 +200,7 @@ export const az: Messages = {
     SSO_DENIED: 'EduPortal-da giriş ləğv edildi.',
     SSO_INVALID_TOKEN: 'EduPortal girişi təsdiqlənmədi. Yenidən cəhd et.',
     SSO_STATE_MISMATCH: 'Giriş linkinin vaxtı keçib və ya başqa brauzerdə açılıb. Yenidən cəhd et.',
-    SSO_REPLAYED: 'Bu giriş linki artıq istifadə olunub. Yenidən cəhd et.',
+    SSO_UNAVAILABLE: 'Hazırda EduPortal-a daxil olmaq mümkün deyil. Bir az sonra yenidən cəhd et.',
     SSO_SESSION_ENDED: 'EduPortal sessiyan bitib. Yenidən daxil ol.',
   },
 };

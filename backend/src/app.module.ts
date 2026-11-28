@@ -1,4 +1,4 @@
-import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -28,11 +28,6 @@ import { PrismaModule } from './prisma/prisma.module';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply(CsrfMiddleware)
-      // EduPortal posts this form cross-origin; it is protected by the signed
-      // state cookie + single-use signed assertion instead (sso.service.ts).
-      .exclude({ path: 'auth/sso/callback', method: RequestMethod.POST })
-      .forRoutes('*');
+    consumer.apply(CsrfMiddleware).forRoutes('*');
   }
 }

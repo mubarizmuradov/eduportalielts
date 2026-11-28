@@ -163,6 +163,11 @@ export default function ExamPage() {
 
   useEffect(() => {
     if (!me) return;
+    if (me.user.accountType === 'INDIVIDUAL') {
+      void api<AttemptState>(`/attempts/${assignmentId}/state`).then(applyState)
+        .catch(caught => setError(caught instanceof Error ? caught.message : 'Could not load the test.'));
+      return;
+    }
     api<StudentAssignment[]>('/assignments/mine')
       .then((list) => {
         const a = list.find((x) => x.id === assignmentId) ?? null;
@@ -171,7 +176,7 @@ export default function ExamPage() {
         else if (a.attempt) void loadState(a.attempt.id);
       })
       .catch(() => setError('Could not load the test.'));
-  }, [me, assignmentId, loadState]);
+  }, [me, assignmentId, loadState, applyState]);
 
   // ---- autosave (full answer sheet, debounced)
   const pending = useRef<{ url: string; body: unknown } | null>(null);
@@ -357,7 +362,7 @@ export default function ExamPage() {
       </div>
     );
 
-  if (!me || !assignment || (assignment.attempt && !state))
+  if (!me || (!assignment && !state) || (assignment?.attempt && !state))
     return (
       <div {...rootProps}>
         <div className="m-auto">
@@ -400,7 +405,7 @@ export default function ExamPage() {
               <strong>Name:</strong> {candidate.name}
             </p>
             <p>
-              <strong>Test:</strong> {assignment.title} ({assignment.test.testType === 'ACADEMIC' ? 'Academic' : 'General Training'})
+              <strong>Test:</strong> {assignment?.title} ({assignment?.test.testType === 'ACADEMIC' ? 'Academic' : 'General Training'})
             </p>
           </div>
           <p>If your details are not correct, tell your teacher.</p>
@@ -417,7 +422,9 @@ export default function ExamPage() {
         {header}
         <div className="m-auto max-w-lg space-y-3 p-6 text-center">
           <h1 className="text-[1.5em] font-bold">You have finished the test</h1>
-          {state.assignment.speakingMode === 'FACE_TO_FACE' ? (
+          {me.user.accountType === 'INDIVIDUAL' ? (
+            <p>Listening and Reading are scored automatically. Your Writing and Speaking responses are saved for your review.</p>
+          ) : state.assignment.speakingMode === 'FACE_TO_FACE' ? (
             <p>
               Your Listening, Reading and Writing answers have been submitted. Your Speaking test is face to face with your teacher. Your
               teacher will release your results after marking.

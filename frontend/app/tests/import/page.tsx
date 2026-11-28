@@ -79,6 +79,7 @@ export default function ImportPage() {
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">{t('importPage.title')}</h1>
         <p className="text-muted max-w-3xl">{t('importPage.intro')}</p>
+        <p className="text-muted max-w-3xl text-sm">{t(me.user.isSystemAdmin ? 'importPage.adminQuotaNotice' : 'importPage.quotaNotice')}</p>
         <p className="text-muted text-xs">{t('importPage.formatDoc')}</p>
       </div>
       <div className="card space-y-4 p-5">

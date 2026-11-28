@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Qu
 import type { Response } from 'express';
 import { z } from 'zod';
 import { parse, uuid } from '../../common/zod';
-import { CurrentUser } from '../auth/auth.guard';
+import { CurrentAuth, CurrentUser, EduportalOnly, IndividualAllowed } from '../auth/auth.guard';
+import type { AuthContext } from '../auth/auth.types';
 import type { EduUser } from '../identity/identity.types';
 import { TestsService } from './tests.service';
 
@@ -15,6 +16,7 @@ const validateBody = z.object({ package: z.unknown() });
  *   POST /tests/import    {academyId, package}  builds and stores the test
  */
 @Controller('tests')
+@EduportalOnly()
 export class TestsController {
   constructor(private readonly tests: TestsService) {}
 
@@ -27,9 +29,9 @@ export class TestsController {
   }
 
   @Post('import')
-  import(@CurrentUser() user: EduUser, @Body() body: unknown) {
+  import(@CurrentUser() user: EduUser, @Body() body: unknown, @CurrentAuth() auth: AuthContext) {
     const b = parse(importBody, body);
-    return this.tests.import(user, b.academyId, b.package);
+    return this.tests.import(user, b.academyId, b.package, auth);
   }
 
   @Get()
@@ -38,8 +40,13 @@ export class TestsController {
   }
 
   @Get(':id')
-  get(@CurrentUser() user: EduUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.tests.preview(user, id);
+  get(@CurrentUser() user: EduUser, @Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
+    return this.tests.preview(user, id, auth);
+  }
+
+  @Post(':id/storage/migrate')
+  migrate(@CurrentUser() user: EduUser, @Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
+    return this.tests.migrateStorage(user, id, auth);
   }
 
   @Delete(':id')
@@ -48,6 +55,7 @@ export class TestsController {
   }
 
   @Get(':id/assets/:key')
+  @IndividualAllowed()
   async asset(
     @CurrentUser() user: EduUser,
     @Param('id', ParseUUIDPipe) id: string,

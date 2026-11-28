@@ -63,6 +63,9 @@ export const tr: Messages = {
     startConfirm: 'Hazırım, başla',
   },
   importPage: {
+    quotaNotice: 'Soru dosyaları seçilen akademinin depolama kotasına sayılır. Yönetimin ortak katalogda yayımladığı testler muaftır.',
+    adminQuotaNotice: 'Sistem admini olarak yüklediğiniz testler platformda saklanır ve akademi kotasından düşülmez.',
+    migrateMedia: 'Mevcut dosyaları akademi depolamasına taşı',
     title: 'JSON paketten IELTS testi ekle',
     intro: 'Yapay zekâ üreticisi her test için IELTS Test Package formatında bir JSON dosyası çıkarır. Kaydedilmeden önce tüm IELTS kurallarına göre kontrol edilir.',
     academy: 'Akademi',
@@ -172,6 +175,10 @@ export const tr: Messages = {
     estimateNote: 'Listening ve Reading bantları ham puan tablosundan tahmindir; gerçek IELTS her sürümü ayrıca eşitler.',
   },
   errors: {
+    STORAGE_LIMIT_EXCEEDED: 'Akademinizin depolama kotası dolu. Yer açın veya paketini yükseltin.',
+    STORAGE_NOT_READY: 'Soru dosyaları hâlâ eşitleniyor. Tekrar denemek için testi yeniden açın.',
+    STORAGE_UNAVAILABLE: 'Depolama hizmetine şu anda ulaşılamıyor. Tekrar deneyin.',
+    MEDIA_LIMIT_EXCEEDED: 'Soru dosyaları izin verilen adet veya boyut sınırını aşıyor.',
     generic: 'Bir şeyler ters gitti. Tekrar dene.',
     UNAUTHENTICATED: 'Lütfen giriş yap.',
     FORBIDDEN: 'Bunu yapmaya yetkin yok.',
@@ -193,7 +200,7 @@ export const tr: Messages = {
     SSO_DENIED: 'EduPortal’da giriş iptal edildi.',
     SSO_INVALID_TOKEN: 'EduPortal girişi doğrulanamadı. Tekrar dene.',
     SSO_STATE_MISMATCH: 'Giriş bağlantısının süresi doldu veya başka bir tarayıcıda açıldı. Tekrar dene.',
-    SSO_REPLAYED: 'Bu giriş bağlantısı zaten kullanıldı. Tekrar dene.',
+    SSO_UNAVAILABLE: 'EduPortal girişi şu anda kullanılamıyor. Biraz sonra tekrar dene.',
     SSO_SESSION_ENDED: 'EduPortal oturumun sona erdi. Tekrar giriş yap.',
   },
 };

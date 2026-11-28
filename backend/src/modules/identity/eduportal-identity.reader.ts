@@ -26,6 +26,7 @@ export class EduportalIdentityReader {
     });
     if (!u) return null;
     return {
+      accountType: 'EDUPORTAL',
       id: u.id,
       email: u.email,
       firstName: u.firstName,

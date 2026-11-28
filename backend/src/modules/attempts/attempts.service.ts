@@ -31,7 +31,18 @@ import {
 
 const RECORDING_MIME = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg']);
 
-type AttemptWithTest = Prisma.AttemptGetPayload<{ include: { assignment: { include: { test: true } } } }>;
+const attemptInclude = { assignment: { include: { test: true } }, practiceTest: true } as const;
+type StoredAttempt = Prisma.AttemptGetPayload<{ include: typeof attemptInclude }>;
+type AttemptWithTest = Omit<StoredAttempt, 'assignment'> & { assignment: Pick<NonNullable<StoredAttempt['assignment']>, 'id' | 'title' | 'classTitle' | 'resultsReleasedAt' | 'speakingMode' | 'test'> };
+function withTest(attempt: StoredAttempt): AttemptWithTest {
+  if (attempt.assignment) return { ...attempt, assignment: attempt.assignment };
+  if (!attempt.practiceTest) throw notFound('Test');
+  return { ...attempt, assignment: {
+    id: attempt.id, title: attempt.practiceTest.title, classTitle: 'Individual practice',
+    resultsReleasedAt: attempt.status === 'IN_PROGRESS' ? null : attempt.submittedAt,
+    speakingMode: 'RECORDED', test: attempt.practiceTest,
+  } };
+}
 
 export interface GradeInput {
   writing?: { task1: WritingCriteria; task2: WritingCriteria; comment?: string };
@@ -51,6 +62,27 @@ export class AttemptsService {
     private readonly storage: StorageService,
     private readonly config: ConfigService<Env, true>,
   ) {}
+
+  async startPractice(user: EduUser, testId: string) {
+    if (user.accountType !== 'INDIVIDUAL') throw forbidden('Use your EduPortal class assignments');
+    const test = await this.db.ieltsTest.findFirst({ where: { id: testId, publishedForPractice: true, archivedAt: null, storageState: 'READY' } });
+    if (!test) throw notFound('Test');
+    const current = await this.db.attempt.findFirst({ where: { userId: user.id, practiceTestId: testId, status: 'IN_PROGRESS' } });
+    if (current) return { id: current.id };
+    const now = new Date();
+    const exam = test.candidate as unknown as CandidateExam;
+    try {
+      const attempt = await this.db.attempt.create({ data: {
+        practiceTestId: testId, userId: user.id, currentModule: 'LISTENING', moduleStartedAt: now,
+        moduleDeadline: deadlineFor(exam, 'LISTENING', now), moduleTimes: { listening: { start: now.toISOString() } },
+      } });
+      return { id: attempt.id };
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002') throw error;
+      const active = await this.db.attempt.findFirstOrThrow({ where: { userId: user.id, practiceTestId: testId, status: 'IN_PROGRESS' } });
+      return { id: active.id };
+    }
+  }
 
   // ------------------------------------------------------------- candidate
 
@@ -87,9 +119,9 @@ export class AttemptsService {
   }
 
   private async loadOwn(user: EduUser, id: string): Promise<AttemptWithTest> {
-    const attempt = await this.db.attempt.findUnique({ where: { id }, include: { assignment: { include: { test: true } } } });
-    if (!attempt || attempt.userId !== user.id) throw notFound('Attempt');
-    return this.expire(attempt);
+    const attempt = await this.db.attempt.findUnique({ where: { id }, include: attemptInclude });
+    if (!attempt || attempt.userId !== user.id || !!attempt.practiceTestId !== (user.accountType === 'INDIVIDUAL')) throw notFound('Attempt');
+    return this.expire(withTest(attempt));
   }
 
   /** Auto-submits every module whose time is over (like the real test). */
@@ -97,7 +129,7 @@ export class AttemptsService {
     let current = attempt;
     for (let i = 0; i < 4 && current.currentModule && isPastGrace(current.moduleDeadline); i++) {
       await this.advance(current, current.currentModule);
-      current = await this.db.attempt.findUniqueOrThrow({ where: { id: attempt.id }, include: { assignment: { include: { test: true } } } });
+      current = withTest(await this.db.attempt.findUniqueOrThrow({ where: { id: attempt.id }, include: attemptInclude }));
     }
     return current;
   }
@@ -158,7 +190,7 @@ export class AttemptsService {
       candidate: { name: `${user.firstName} ${user.lastName}`, number: candidateNumber(a.id) },
       test: { id: a.assignment.test.id, title: exam.title, testType: exam.testType },
       assignment: {
-        id: a.assignmentId,
+        id: a.assignmentId ?? a.id,
         title: a.assignment.title,
         resultsReleased: !!a.assignment.resultsReleasedAt,
         speakingMode: a.assignment.speakingMode,
@@ -245,15 +277,17 @@ export class AttemptsService {
   // ------------------------------------------------------------- results
 
   private async loadForViewer(user: EduUser, id: string) {
-    const raw = await this.db.attempt.findUnique({ where: { id }, include: { assignment: { include: { test: true } } } });
+    const raw = await this.db.attempt.findUnique({ where: { id }, include: attemptInclude });
     if (!raw) throw notFound('Attempt');
+    if (!!raw.practiceTestId !== (user.accountType === 'INDIVIDUAL')) throw notFound('Attempt');
     if (raw.userId === user.id) {
-      const a = await this.expire(raw);
+      const a = await this.expire(withTest(raw));
       if (!a.assignment.resultsReleasedAt) throw new AppError(HttpStatus.FORBIDDEN, 'RESULTS_NOT_RELEASED', 'Results are not released yet');
       return { a, staff: false };
     }
+    if (!raw.assignmentId) throw notFound('Attempt');
     await this.assignments.getManaged(user, raw.assignmentId);
-    return { a: await this.expire(raw), staff: true };
+    return { a: await this.expire(withTest(raw)), staff: true };
   }
 
   /** Test Report Form: bands plus the marked answer sheets. Staff also get transcripts. */
@@ -262,7 +296,7 @@ export class AttemptsService {
     const test = a.assignment.test;
     const review = test.staff as unknown as StaffReview;
     const exam = test.candidate as unknown as CandidateExam;
-    const [person] = await this.identity.findUsersByIds([a.userId]);
+    const person = a.practiceTestId ? user : (await this.identity.findUsersByIds([a.userId]))[0];
     const recordings = await this.db.speakingRecording.findMany({
       where: { attemptId: a.id },
       select: { id: true, part: true, index: true, durationMs: true },
@@ -278,6 +312,7 @@ export class AttemptsService {
       }));
     return {
       staff,
+      individualPractice: !!a.practiceTestId,
       candidate: {
         id: a.userId,
         name: person ? `${person.firstName} ${person.lastName}` : 'Candidate',
@@ -285,7 +320,7 @@ export class AttemptsService {
       },
       test: { id: test.id, title: test.title, testType: exam.testType },
       assignment: {
-        id: a.assignmentId,
+        id: a.assignmentId ?? a.id,
         title: a.assignment.title,
         classTitle: a.assignment.classTitle,
         resultsReleasedAt: a.assignment.resultsReleasedAt,
@@ -330,6 +365,7 @@ export class AttemptsService {
   async grade(user: EduUser, id: string, input: GradeInput) {
     const a = await this.db.attempt.findUnique({ where: { id } });
     if (!a) throw notFound('Attempt');
+    if (!a.assignmentId) throw forbidden('Individual practice cannot be graded as a class assignment');
     await this.assignments.getManaged(user, a.assignmentId);
     if (a.status === 'IN_PROGRESS' && a.currentModule !== 'SPEAKING')
       throw conflict('NOT_FINISHED', 'The candidate has not finished Writing yet');

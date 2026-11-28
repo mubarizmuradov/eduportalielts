@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { parse, uuid } from '../../common/zod';
-import { CurrentUser } from '../auth/auth.guard';
+import { CurrentUser, EduportalOnly } from '../auth/auth.guard';
 import type { EduUser } from '../identity/identity.types';
 import { AssignmentsService } from './assignments.service';
 
@@ -17,6 +17,7 @@ const createBody = z.object({
 const patchBody = z.object({ resultsReleased: z.boolean().optional(), closesAt: z.coerce.date().optional() });
 
 @Controller('assignments')
+@EduportalOnly()
 export class AssignmentsController {
   constructor(private readonly assignments: AssignmentsService) {}
 

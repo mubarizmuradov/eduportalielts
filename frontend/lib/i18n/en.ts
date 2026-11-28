@@ -61,6 +61,9 @@ export const en = {
     startConfirm: 'I am ready, start',
   },
   importPage: {
+    quotaNotice: 'Question media counts toward the selected academy’s storage quota. Tests published by administration in the shared catalog are exempt.',
+    adminQuotaNotice: 'Tests you upload as a system administrator use platform storage and do not consume academy quota.',
+    migrateMedia: 'Move existing media to academy storage',
     title: 'Add an IELTS test from a JSON package',
     intro: 'The AI generator produces one JSON file per test in the IELTS Test Package format. It is checked against every IELTS rule before it is saved.',
     academy: 'Academy',
@@ -170,6 +173,10 @@ export const en = {
     estimateNote: 'Listening and Reading bands are estimates from a raw-score table; a real IELTS test equates each version separately.',
   },
   errors: {
+    STORAGE_LIMIT_EXCEEDED: 'Your academy storage quota is full. Free some space or upgrade its plan.',
+    STORAGE_NOT_READY: 'Question media is still syncing. Open the test again to retry.',
+    STORAGE_UNAVAILABLE: 'Storage is temporarily unavailable. Please try again.',
+    MEDIA_LIMIT_EXCEEDED: 'The question media exceeds the allowed file count or size.',
     generic: 'Something went wrong. Please try again.',
     UNAUTHENTICATED: 'Please sign in.',
     FORBIDDEN: 'You are not allowed to do this.',
@@ -191,7 +198,7 @@ export const en = {
     SSO_DENIED: 'Sign-in was cancelled on EduPortal.',
     SSO_INVALID_TOKEN: 'EduPortal sign-in could not be verified. Please try again.',
     SSO_STATE_MISMATCH: 'The sign-in link expired or was opened in another browser. Please try again.',
-    SSO_REPLAYED: 'This sign-in link was already used. Please try again.',
+    SSO_UNAVAILABLE: 'EduPortal sign-in is temporarily unavailable. Please try again shortly.',
     SSO_SESSION_ENDED: 'Your EduPortal session has ended. Please sign in again.',
   },
 };

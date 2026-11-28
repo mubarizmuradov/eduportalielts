@@ -1,5 +1,6 @@
 /** EduPortal user as seen by EduPortal IELTS. */
 export interface EduUser {
+  accountType?: 'EDUPORTAL' | 'INDIVIDUAL';
   id: string;
   email: string;
   firstName: string;

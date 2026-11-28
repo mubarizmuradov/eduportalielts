@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Env } from '../config/env';
 
@@ -17,7 +17,8 @@ export class StorageService {
   }
 
   private path(...segments: string[]) {
-    for (const s of segments) if (!SAFE_SEGMENT.test(s) || s === '..' || s === '.') throw new Error(`unsafe path segment ${s}`);
+    for (const s of segments)
+      if (!SAFE_SEGMENT.test(s) || s === '..' || s === '.') throw new Error(`unsafe path segment ${s}`);
     return join(this.root, ...segments);
   }
 
@@ -26,8 +27,14 @@ export class StorageService {
     await writeFile(this.path(...dir, name), data, { mode: 0o640 });
   }
 
+  read(dir: string[], name: string) { return readFile(this.path(...dir, name)); }
+
   async removeDir(dir: string[]) {
     await rm(this.path(...dir), { recursive: true, force: true });
+  }
+
+  async removeFile(dir: string[], name: string) {
+    await rm(this.path(...dir, name), { force: true });
   }
 
   /**

@@ -4,13 +4,15 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
+import { OidcClientService } from './sso/oidc-client.service';
 import { SsoController } from './sso/sso.controller';
 import { SsoService } from './sso/sso.service';
+import { AccountsModule } from '../accounts/accounts.module';
 
 @Module({
-  imports: [JwtModule.register({})],
+  imports: [JwtModule.register({}), AccountsModule],
   controllers: [AuthController, SsoController],
-  providers: [AuthService, SsoService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [AuthService, SsoService, OidcClientService, { provide: APP_GUARD, useClass: AuthGuard }],
   exports: [AuthService],
 })
 export class AuthModule {}

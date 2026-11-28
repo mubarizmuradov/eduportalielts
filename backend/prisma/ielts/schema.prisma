@@ -49,27 +49,31 @@ enum TestType {
 
 /// A mock test built from an IELTS Test Package (src/ielts-format).
 model IeltsTest {
-  id            String    @id @default(uuid())
-  academyId     String    @map("academy_id") @db.Uuid
-  createdById   String    @map("created_by_id") @db.Uuid
-  title         String    @db.VarChar(200)
-  testType      TestType  @map("test_type")
-  schemaVersion String    @map("schema_version") @db.VarChar(16)
+  id                   String    @id @default(uuid())
+  academyId            String    @map("academy_id") @db.Uuid
+  createdById          String    @map("created_by_id") @db.Uuid
+  title                String    @db.VarChar(200)
+  testType             TestType  @map("test_type")
+  schemaVersion        String    @map("schema_version") @db.VarChar(16)
   /// CandidateExam: what candidates see (no answers, no transcripts)
-  candidate     Json
+  candidate            Json
   /// ExamAnswerKey: Listening + Reading marking data
-  answerKey     Json      @map("answer_key")
+  answerKey            Json      @map("answer_key")
   /// StaffReview: transcripts, readable answers, generator meta
-  staff         Json
-  summary       Json
-  warnings      Json
-  packageSha256 String    @map("package_sha256") @db.Char(64)
-  archivedAt    DateTime? @map("archived_at")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  staff                Json
+  summary              Json
+  warnings             Json
+  packageSha256        String    @map("package_sha256") @db.Char(64)
+  publishedForPractice Boolean   @default(false) @map("published_for_practice")
+  storageProvider      String    @default("LOCAL") @map("storage_provider")
+  storageState         String    @default("READY") @map("storage_state")
+  archivedAt           DateTime? @map("archived_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
-  assets      TestAsset[]
-  assignments Assignment[]
+  assets           TestAsset[]
+  assignments      Assignment[]
+  practiceAttempts Attempt[]    @relation("PracticeTest")
 
   @@index([academyId, archivedAt])
   @@index([academyId, packageSha256])
@@ -149,7 +153,8 @@ enum ExamModule {
 /// One candidate sitting one assignment (L → R → W → S, like the real test).
 model Attempt {
   id               String        @id @default(uuid())
-  assignmentId     String        @map("assignment_id")
+  assignmentId     String?       @map("assignment_id")
+  practiceTestId   String?       @map("practice_test_id")
   userId           String        @map("user_id") @db.Uuid
   status           AttemptStatus @default(IN_PROGRESS)
   /// null when every module is finished
@@ -185,8 +190,9 @@ model Attempt {
   submittedAt DateTime? @map("submitted_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  assignment Assignment          @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  recordings SpeakingRecording[]
+  assignment   Assignment?         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  practiceTest IeltsTest?          @relation("PracticeTest", fields: [practiceTestId], references: [id])
+  recordings   SpeakingRecording[]
 
   @@unique([assignmentId, userId])
   @@index([userId])
@@ -210,4 +216,105 @@ model SpeakingRecording {
 
   @@unique([attemptId, part, index])
   @@map("speaking_recordings")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  PREFER_NOT_TO_SAY
+}
+
+enum SystemRole {
+  USER
+}
+
+enum DeviceType {
+  DESKTOP
+  MOBILE
+}
+
+enum VerificationType {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+}
+
+model User {
+  id                    String         @id @default(uuid()) @db.Uuid
+  email                 String         @unique @db.VarChar(200)
+  password              String?
+  firstName             String         @map("first_name") @db.VarChar(200)
+  lastName              String         @map("last_name") @db.VarChar(200)
+  phoneNumber           String         @map("phone_number")
+  gender                Gender
+  dateOfBirth           DateTime       @map("date_of_birth")
+  country               String?        @db.VarChar(2)
+  city                  String?        @db.VarChar(100)
+  avatarUrl             String?        @map("avatar_url")
+  language              String         @default("az")
+  role                  SystemRole     @default(USER)
+  isTemp                Boolean        @default(false) @map("is_temp")
+  emailVerifiedAt       DateTime?      @map("email_verified_at")
+  googleSubject         String?        @unique @map("google_subject")
+  isTwoFactorEnabled    Boolean        @default(false) @map("is_two_factor_enabled")
+  twoFactorSecret       String?        @map("two_factor_secret")
+  twoFactorBackupCodes  String[]       @default([]) @map("two_factor_backup_codes")
+  twoFactorLastUsedStep Int?           @map("two_factor_last_used_step")
+  twoFactorFailedCount  Int            @default(0) @map("two_factor_failed_count")
+  twoFactorLockedUntil  DateTime?      @map("two_factor_locked_until")
+  loginFailedCount      Int            @default(0) @map("login_failed_count")
+  loginLockedUntil      DateTime?      @map("login_locked_until")
+  termsAccepted         Boolean        @default(false) @map("terms_accepted")
+  privacyAccepted       Boolean        @default(false) @map("privacy_accepted")
+  termsVersion          String?        @map("terms_version")
+  privacyVersion        String?        @map("privacy_version")
+  termsDocumentHash     String?        @map("terms_document_hash")
+  privacyDocumentHash   String?        @map("privacy_document_hash")
+  termsAcceptedAt       DateTime?      @map("terms_accepted_at")
+  privacyAcceptedAt     DateTime?      @map("privacy_accepted_at")
+  termsConsentAudit     String?        @map("terms_consent_audit")
+  privacyConsentAudit   String?        @map("privacy_consent_audit")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+  deletedAt             DateTime?      @map("deleted_at")
+  sessions              Session[]
+  verifications         Verification[]
+
+  @@map("users")
+}
+
+model Session {
+  id                 String     @id @default(uuid())
+  userId             String     @map("user_id") @db.Uuid
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceType         DeviceType @map("device_type")
+  hashedRefreshToken String     @map("hashed_refresh_token")
+  userAgent          String?    @map("user_agent")
+  ipAddress          String?    @map("ip_address")
+  lastAccessedAt     DateTime   @default(now()) @map("last_accessed_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  expiresAt          DateTime   @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("individual_sessions")
+}
+
+model Verification {
+  id            String           @id @default(uuid())
+  userId        String           @map("user_id") @db.Uuid
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          VerificationType
+  code          String
+  expiresAt     DateTime         @map("expires_at")
+  attemptCount  Int              @default(0) @map("attempt_count")
+  failedCount   Int              @default(0) @map("failed_count")
+  lastAttemptAt DateTime?        @map("last_attempt_at")
+  blockedUntil  DateTime?        @map("blocked_until")
+  usedAt        DateTime?        @map("used_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  @@unique([userId, type])
+  @@index([expiresAt])
+  @@map("verifications")
 }
